@@ -387,6 +387,78 @@ def build_dataset(args: argparse.Namespace) -> None:
                 for k, v in win.items():
                     split_data[split_name][k].extend(v)
 
+    # Optionally load extra multi-day / multi-region NOAA AIS CSVs into train ONLY,
+    # strictly excluding every held-out val/test MMSI so val/test stay 100% unseen & apples-to-apples!
+    extra_sources_summary = []
+    if args.extra_ais_dir is not None:
+        extra_dir = Path(args.extra_ais_dir)
+        held_out_mmsis = split_mmsis["val"] | split_mmsis["test"]
+        extra_csvs = sorted(extra_dir.glob("*.csv"))
+        print(f"[2b/4] Adding {len(extra_csvs)} extra AIS CSVs from {extra_dir} to train (excluding {len(held_out_mmsis)} held-out val/test vessels)...")
+        for csv_path in extra_csvs:
+            extra_tracks: Dict[int, List[Tuple[float, float, float, float]]] = defaultdict(list)
+            extra_rows = 0
+            skipped_held_out_rows = 0
+            skipped_held_out_mmsis = set()
+            with open(csv_path, "r", newline="") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    extra_rows += 1
+                    mmsi = int(row["MMSI"])
+                    if mmsi in held_out_mmsis:
+                        skipped_held_out_rows += 1
+                        skipped_held_out_mmsis.add(mmsi)
+                        continue
+                    dt_obj = datetime.fromisoformat(row["BaseDateTime"])
+                    ts = (dt_obj if dt_obj.tzinfo is not None else dt_obj.replace(tzinfo=timezone.utc)).timestamp()
+                    lat = float(row["LAT"])
+                    lon = float(row["LON"])
+                    sog = float(row["SOG"]) if row["SOG"] != "" else math.nan
+                    extra_tracks[mmsi].append((ts, lat, lon, sog))
+
+            added_windows = 0
+            added_vessels = set()
+            for mmsi in sorted(extra_tracks.keys()):
+                segs, _ = extract_clean_segments_for_vessel(
+                    extra_tracks[mmsi],
+                    max_gap_sec=args.max_gap_sec,
+                    max_speed_knots=args.max_speed_knots,
+                    min_dur_min=min_dur_min,
+                    min_diag_m=args.min_diag_m,
+                    min_med_sog_knots=args.min_median_sog,
+                )
+                for ts, lat, lon in segs:
+                    win = resample_and_extract_windows(
+                        ts,
+                        lat,
+                        lon,
+                        mmsi=mmsi,
+                        step_sec=args.step_sec,
+                        t_in=args.t_in,
+                        t_out=args.t_out,
+                        stride_steps=args.stride_steps,
+                        max_kinematic_knots=args.max_speed_knots,
+                    )
+                    if win:
+                        for k, v in win.items():
+                            split_data["train"][k].extend(v)
+                        added_windows += len(win["X"])
+                        added_vessels.add(mmsi)
+
+            print(
+                f"      + {csv_path.name}: {added_windows:,} train windows from {len(added_vessels):,} vessels "
+                f"(excluded {len(skipped_held_out_mmsis)} held-out val/test vessels / {skipped_held_out_rows:,} rows)"
+            )
+            extra_sources_summary.append(
+                {
+                    "file": csv_path.name,
+                    "raw_rows": extra_rows,
+                    "added_train_windows": added_windows,
+                    "added_train_vessels": len(added_vessels),
+                    "excluded_held_out_vessels": len(skipped_held_out_mmsis),
+                }
+            )
+
     # Verify zero MMSI overlap in actual generated windows
     train_v = set(split_data["train"]["mmsi"])
     val_v = set(split_data["val"]["mmsi"])
@@ -498,7 +570,7 @@ def build_dataset(args: argparse.Namespace) -> None:
         checksums[fname] = sha256_file(out_dir / fname)
 
     manifest = {
-        "dataset_name": "ais-lstm-v1",
+        "dataset_name": args.dataset_name,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "seed": args.seed,
         "config": {
@@ -516,6 +588,8 @@ def build_dataset(args: argparse.Namespace) -> None:
         "sources": {
             "ais_2020": str(args.ais_2020),
             "ais_2020_rows": rows_2020,
+            "extra_ais_dir": str(args.extra_ais_dir) if args.extra_ais_dir else None,
+            "extra_ais_files": extra_sources_summary,
             "ais_2010": str(args.ais_2010),
             "ais_2010_rows": rows_2010,
         },
@@ -537,15 +611,15 @@ def build_dataset(args: argparse.Namespace) -> None:
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
-    readme = f"""# OceanTrace AIS LSTM Dataset (`ais-lstm-v1`)
+    readme = f"""# OceanTrace AIS LSTM Dataset (`{args.dataset_name}`)
 
-Vessel-disjoint, translation-invariant AIS trajectory forecasting dataset built from NOAA Marine Cadastre 2020 Northern Gulf tracks (`2020-07-01`) with a matching 2010 Deepwater Horizon SAR-matched zero-shot evaluation split.
+Vessel-disjoint, translation-invariant AIS trajectory dataset built from NOAA Marine Cadastre tracks with a matching 2010 Deepwater Horizon SAR-matched zero-shot evaluation split.
 
 ## Task Contract
 - **Cadence:** `{args.step_sec}s` (`1 min`) uniform resampled grid
 - **Input (`X`):** `{args.t_in}` minutes of history × `{len(FEATURE_NAMES)}` kinematic features: `{", ".join(FEATURE_NAMES)}` (stored in physical `float32` units; standardize using `scaler.json`, fitted on `train` only)
 - **Target (`Y`):** `{args.t_out}` minutes of future relative displacement `(future_x_km, future_y_km)` anchored at `(0, 0)` on the last observed history point (`anchor_latlon`)
-- **Split Hygiene:** Strictly vessel-disjoint by MMSI (`70% / 15% / 15%`), `0` shared MMSI across train/val/test.
+- **Split Hygiene:** Strictly vessel-disjoint by MMSI (`0` shared MMSI across train/val/test). Held-out `val` and `test` vessels are excluded from all extra training days so evaluations remain 100% unseen and apples-to-apples across versions.
 
 ## Splits & Constant-Velocity Baseline
 | Split | Windows | Unique Vessels | File Size | CV Baseline ADE (m) | CV Baseline FDE @ +15m (m) |
@@ -694,15 +768,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--register", action="store_true", help="Upload to DagsHub Repo Bucket and register in Data Engine.")
     p.add_argument("--skip-upload", action="store_true", help="Skip bucket upload during --register.")
     p.add_argument("--ais-2020", type=Path, default=DEFAULT_AIS_2020)
+    p.add_argument("--extra-ais-dir", type=Path, default=None, help="Optional folder of extra NOAA CSVs to add to train (excluding val/test MMSIs).")
     p.add_argument("--ais-2010", type=Path, default=DEFAULT_AIS_2010)
     p.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     p.add_argument("--dagshub-repo", default="rxchitrx/OceanTrace")
     p.add_argument("--dataset-name", default="ais-lstm-v1")
-    p.add_argument(
-        "--pointer-out",
-        type=Path,
-        default=root / "models" / "setup" / "ais-lstm-v1.dagshub.dataset.json",
-    )
+    p.add_argument("--pointer-out", type=Path, default=None)
     p.add_argument("--step-sec", type=int, default=60)
     p.add_argument("--t-in", type=int, default=30)
     p.add_argument("--t-out", type=int, default=15)
@@ -713,6 +784,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--min-median-sog", type=float, default=1.0)
     p.add_argument("--seed", type=int, default=42)
     args = p.parse_args()
+    if args.pointer_out is None:
+        args.pointer_out = root / "models" / "setup" / f"{args.dataset_name}.dagshub.dataset.json"
     if not args.build and not args.register:
         # Default to --build for backwards compatibility
         args.build = True
