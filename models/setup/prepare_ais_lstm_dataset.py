@@ -656,16 +656,22 @@ def register_dataset(args: argparse.Namespace) -> None:
 
     print(f"Creating/fetching datasource {args.dataset_name!r} at {bucket_uri}...")
     ds = datasources.get_or_create(args.dagshub_repo, name=args.dataset_name, path=bucket_uri)
+    ds.source.get_from_dagshub()
+    print(f"Current datasource status: {ds.source.preprocessing_status}")
 
-    print("Scanning datasource and waiting for indexing...")
-    ds.scan_source()
-    ds.wait_until_ready()
+    if not args.skip_upload:
+        print("Triggering datasource scan...")
+        ds.scan_source()
+        ds.wait_until_ready(max_wait_time=60, fail_on_timeout=False)
+    else:
+        print("Checking datasource readiness (max 20s, non-blocking)...")
+        ds.wait_until_ready(max_wait_time=20, fail_on_timeout=False)
 
     print(f"Uploading queryable metadata from {meta_path}...")
     ds.upload_metadata_from_file(str(meta_path), path_column="path")
 
     print(f"Saving named dataset {args.dataset_name!r}...")
-    ds.save_dataset(args.dataset_name)
+    ds = ds.save_dataset(args.dataset_name)
 
     pointer_out = Path(args.pointer_out)
     pointer_out.parent.mkdir(parents=True, exist_ok=True)

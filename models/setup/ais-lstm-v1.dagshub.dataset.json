@@ -1,0 +1,14 @@
+{
+    "dataset_id": 4203,
+    "dataset_name": "ais-lstm-v1",
+    "datasource_id": 9752,
+    "datasource_name": "ais-lstm-v1",
+    "link": "https://dagshub.com/rxchitrx/OceanTrace/datasets/dataset/4203/gallery?query=e30=",
+    "modified": false,
+    "query": {
+        "query": null
+    },
+    "repo": "rxchitrx/OceanTrace",
+    "timed_link": "https://dagshub.com/rxchitrx/OceanTrace/datasets/dataset/4203/gallery?query=eyJhc09mIjogMTc5NTg4MjA3MX0=",
+    "timestamp": 1795882071.972866
+}
