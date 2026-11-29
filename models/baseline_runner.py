@@ -325,7 +325,9 @@ def tracking(enabled, work, config, ds_meta):
             tags = {'dataset_version': ds_meta['dataset_name']}
             if snapshot.is_file():
                 dataset = json.loads(snapshot.read_text())
-                if dataset.get('dataset_name') != ds_meta['dataset_name']:
+                snap_name = dataset.get('dataset_name') or dataset.get('name')
+                if snap_name and snap_name != ds_meta['dataset_name']:
+                    raise ValueError(f"Unexpected DagsHub dataset snapshot: {snap_name}")
                     raise ValueError('Unexpected DagsHub dataset snapshot')
                 if ds_meta['dataset_id'] is not None and dataset.get('dataset_id') != ds_meta['dataset_id']:
                     raise ValueError('Unexpected DagsHub dataset_id')
