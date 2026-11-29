@@ -48,3 +48,13 @@ logs/
 generated/
 *.pyc
 /datasets
+
+models/scene-disjoint/
+models/upstream/
+models/run-*
+models/smoke-*
+
+models/scene-disjoint/
+models/upstream/
+models/run-*
+models/smoke-*
