@@ -769,8 +769,12 @@ def train(args: argparse.Namespace) -> None:
                 flat[f"test_2020_gap{g_len}m_bilstm_ade_m"] = report["multi_gap_test_2020"][f"{g_len}m"]["bilstm"]["ade_m"]
                 flat[f"eval_2010_gap{g_len}m_bilstm_ade_m"] = report["multi_gap_eval_2010_sar"][f"{g_len}m"]["bilstm"]["ade_m"]
             tracker.log_metrics(flat)
+            tracker.log_artifact(str(out_dir / "config.json"))
             tracker.log_artifact(str(out_dir / "eval-metrics.json"))
             tracker.log_artifact(str(out_dir / "history.json"))
+            if best_path.is_file():
+                print(f"Uploading {best_path.name} ({best_path.stat().st_size / (1024*1024):.1f} MB) to MLflow...", flush=True)
+                tracker.log_artifact(str(best_path))
     finally:
         if mlflow_ctx is not None:
             mlflow_ctx.__exit__(None, None, None)
