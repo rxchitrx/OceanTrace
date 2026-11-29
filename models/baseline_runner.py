@@ -325,19 +325,19 @@ def tracking(enabled, work, config, ds_meta):
             tags = {'dataset_version': ds_meta['dataset_name']}
             if snapshot.is_file():
                 dataset = json.loads(snapshot.read_text())
-                 snap_name = dataset.get('dataset_name') or dataset.get('name')
-                 if snap_name and snap_name != ds_meta['dataset_name']:
-                     raise ValueError(f"Unexpected DagsHub dataset snapshot: {snap_name}")
-                 mlflow.log_artifact(str(snapshot))
-                 ds_id = dataset.get('dataset_id') or dataset.get('id')
-                 src_id = dataset.get('datasource_id') or (dataset.get('datasource') or {}).get('id')
-                 if ds_id is not None:
-                     tags['dagshub.datasets.dataset_id'] = str(ds_id)
-                 if src_id is not None:
-                     tags['dagshub.datasets.datasource_id'] = str(src_id)
-                 link = dataset.get('timed_link') or dataset.get('link')
-                 if link:
-                     notes += f"\n\n[DagsHub dataset snapshot]({link})."
+                snap_name = dataset.get('dataset_name') or dataset.get('name')
+                if snap_name and snap_name != ds_meta['dataset_name']:
+                    raise ValueError(f"Unexpected DagsHub dataset snapshot: {snap_name}")
+                mlflow.log_artifact(str(snapshot))
+                ds_id = dataset.get('dataset_id') or dataset.get('id')
+                src_id = dataset.get('datasource_id') or (dataset.get('datasource') or {}).get('id')
+                if ds_id is not None:
+                    tags['dagshub.datasets.dataset_id'] = str(ds_id)
+                if src_id is not None:
+                    tags['dagshub.datasets.datasource_id'] = str(src_id)
+                link = dataset.get('timed_link') or dataset.get('link')
+                if link:
+                    notes += f"\n\n[DagsHub dataset snapshot]({link})."
             tags['mlflow.note.content'] = notes
             mlflow.set_tags(tags)
             params = {key: value for key, value in config.items() if key != 'stages'}
