@@ -1,4 +1,4 @@
-"""Shared training, evaluation, and MLflow helpers for train_ofcn.py and train_shaban_cnn_unet.py."""
+"""Shared training, evaluation, and MLflow helpers for OFCN and Shaban baselines."""
 
 import argparse
 from contextlib import contextmanager
@@ -14,6 +14,7 @@ import math
 import os
 import random
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -21,18 +22,69 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, Dataset
 
-from pathlib import Path
 from ofcn_and_shaban_models import OFCN, ShabanGate, ShabanUNet, generalized_dice
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT / 'original-palsar'
+SEED = 26143
+
+DATASETS = {
+    'original-palsar': dict(
+        dir_name='original-palsar',
+        dataset_name='sos-original-palsar-v1',
+        exp_suffix='Original SOS PALSAR',
+        run_suffix='original-palsar',
+        val_split='test',
+        expected_counts=(3101, 776),
+        manifest_path=ROOT / 'verified-sha256.txt',
+        expected_sha256='1111cd0b07ef7cc87e62c68e08f34ae259b1d6f50a31bc1b8cab4f06b839b8d7',
+        dataset_id=4200,
+    ),
+    'scene-disjoint': dict(
+        dir_name='scene-disjoint',
+        dataset_name='sos-scene-disjoint-v1',
+        exp_suffix='Scene-Disjoint SOS',
+        run_suffix='scene-disjoint',
+        val_split='val',
+        expected_counts=(2877, 728),
+        manifest_path=ROOT / 'scene-disjoint' / 'sha256sums.txt',
+        expected_sha256=None,
+        dataset_id=None,
+    ),
+}
+
+EXPERIMENTS = {
+    'ofcn': ('OFCN',
+             'Bianchi-style OFCN(32) with weighted BCE (oil weight 2). '
+             'Trained on native SOS patches with paired flips and rotations. '
+             'Evaluation masks use eight-view augmentation on each patch.'),
+    'shaban': ('Shaban CNN + U-Net',
+               'Shaban-style CNN gate with a narrower, padded five-stage U-Net. '
+               'Uses nonoverlapping 64x64 crops, generalized Dice, and no Frost filtering. '
+               'Both evaluation variants use identical U-Net weights and all held-out pixels.'),
+}
 
 
-def pairs(split):
-    directory = DATA / split
-    images = {p.name.removesuffix('_sat.jpg') for p in directory.glob('*_sat.jpg')}
-    masks = {p.name.removesuffix('_mask.png') for p in directory.glob('*_mask.png')}
-    return sorted(images & masks, key=int)
+def image_path(data_dir: Path, dataset_key: str, split: str, sample: str) -> Path:
+    if dataset_key == 'original-palsar':
+        return data_dir / split / f'{sample}_sat.jpg'
+    return data_dir / split / 'images' / f'{sample}.png'
+
+
+def mask_path(data_dir: Path, dataset_key: str, split: str, sample: str) -> Path:
+    if dataset_key == 'original-palsar':
+        return data_dir / split / f'{sample}_mask.png'
+    return data_dir / split / 'masks' / f'{sample}.png'
+
+
+def pairs(data_dir: Path, dataset_key: str, split: str):
+    if dataset_key == 'original-palsar':
+        directory = data_dir / split
+        images = {p.name.removesuffix('_sat.jpg') for p in directory.glob('*_sat.jpg')}
+        masks = {p.name.removesuffix('_mask.png') for p in directory.glob('*_mask.png')}
+        return sorted(images & masks, key=int)
+    images = {p.stem for p in (data_dir / split / 'images').glob('*.png')}
+    masks = {p.stem for p in (data_dir / split / 'masks').glob('*.png')}
+    return sorted(images & masks)
 
 
 def save(state, path):
@@ -40,33 +92,19 @@ def save(state, path):
     torch.save(state, temp)
     temp.replace(path)
 
-SEED = 26143
-DATASET = 'sos-original-palsar-v1'
-DATASET_SHA256 = '1111cd0b07ef7cc87e62c68e08f34ae259b1d6f50a31bc1b8cab4f06b839b8d7'
-EXPERIMENTS = {
-    'ofcn': ('OFCN',
-             'Bianchi-style OFCN(32) with weighted BCE (oil weight 2). '
-             'Trained on native SOS PALSAR patches with paired flips and rotations. '
-             'Test masks use eight-view augmentation on each patch.'),
-    'shaban': ('Shaban CNN + U-Net',
-               'Shaban-style CNN gate with a narrower, padded five-stage U-Net. '
-               'Uses nonoverlapping 64x64 crops, generalized Dice, and no Frost filtering. '
-               'Both test variants use identical U-Net weights and all held-out pixels.'),
-}
-
 
 @lru_cache(maxsize=128)
-def read_image(split, sample, grayscale):
+def read_image(data_dir: Path, dataset_key: str, split: str, sample: str, grayscale: bool):
     mode = cv2.IMREAD_GRAYSCALE if grayscale else cv2.IMREAD_COLOR
-    image = cv2.imread(str(DATA / split / f'{sample}_sat.jpg'), mode)
+    image = cv2.imread(str(image_path(data_dir, dataset_key, split, sample)), mode)
     shape = (256, 256) if grayscale else (256, 256, 3)
     if image is None or image.shape != shape:
         raise ValueError(f'Invalid image for {split}/{sample}')
     return image[..., None] if grayscale else image
 
 
-def read_mask(split, sample):
-    mask = cv2.imread(str(DATA / split / f'{sample}_mask.png'), cv2.IMREAD_GRAYSCALE)
+def read_mask(data_dir: Path, dataset_key: str, split: str, sample: str):
+    mask = cv2.imread(str(mask_path(data_dir, dataset_key, split, sample)), cv2.IMREAD_GRAYSCALE)
     if mask is None or mask.shape != (256, 256):
         raise ValueError(f'Invalid mask for {split}/{sample}')
     return mask >= 128
@@ -82,13 +120,15 @@ def to_tensor(image):
 
 
 @lru_cache(maxsize=128)
-def training_mask(sample):
-    return read_mask('train', sample)
+def training_mask(data_dir: Path, dataset_key: str, sample: str):
+    return read_mask(data_dir, dataset_key, 'train', sample)
 
 
 class TrainPatches(Dataset):
-    def __init__(self, records, *, ofcn=False, gate=False):
+    def __init__(self, records, *, data_dir: Path, dataset_key: str, ofcn=False, gate=False):
         self.records = records
+        self.data_dir = data_dir
+        self.dataset_key = dataset_key
         self.ofcn = ofcn
         self.gate = gate
 
@@ -98,27 +138,27 @@ class TrainPatches(Dataset):
     def __getitem__(self, index):
         if self.ofcn:
             sample = self.records[index]
-            image = read_image('train', sample, True)
-            mask = training_mask(sample)
+            image = read_image(self.data_dir, self.dataset_key, 'train', sample, True)
+            mask = training_mask(self.data_dir, self.dataset_key, sample)
             rotation = int(torch.randint(4, ()).item())
             image, mask = np.rot90(image, rotation), np.rot90(mask, rotation)
             if torch.rand(()) < 0.5:
                 image, mask = np.flip(image, axis=1), np.flip(mask, axis=1)
         else:
             sample, crop_index, label = self.records[index]
-            image = crop64(read_image('train', sample, False), crop_index)
+            image = crop64(read_image(self.data_dir, self.dataset_key, 'train', sample, False), crop_index)
             if self.gate:
                 return to_tensor(image), label
-            mask = crop64(training_mask(sample), crop_index)
+            mask = crop64(training_mask(self.data_dir, self.dataset_key, sample), crop_index)
         mask_tensor = torch.from_numpy(np.ascontiguousarray(mask[None])).float()
         return to_tensor(image), mask_tensor
 
 
-def shaban_training_crops(ids, min_oil: float = 0.40):
+def shaban_training_crops(ids, *, data_dir: Path, dataset_key: str, min_oil: float = 0.40):
     groups = [[], []]
     segmentation = []
     for sample in ids:
-        mask = read_mask('train', sample)
+        mask = read_mask(data_dir, dataset_key, 'train', sample)
         for index in range(16):
             oil = crop64(mask, index).mean()
             label = int(oil > 0.01)
@@ -211,30 +251,30 @@ def pixel_metrics(counts, test_pairs):
 
 
 @torch.inference_mode()
-def score_ofcn(model, ids, device):
+def score_ofcn(model, ids, device, *, data_dir: Path, dataset_key: str, val_split: str):
     counts = np.zeros(4, dtype=np.int64)
     views = [(k, dims) for k in (0, 1) for dims in ((), (-2,), (-1,), (-2, -1))]
     for step, sample in enumerate(ids, 1):
-        image = to_tensor(read_image('test', sample, True)).to(device)
+        image = to_tensor(read_image(data_dir, dataset_key, val_split, sample, True)).to(device)
         stack = torch.stack([image.rot90(k, (-2, -1)).flip(dims) for k, dims in views])
         outputs = torch.cat([model(batch).sigmoid().cpu() for batch in stack.split(4)])
         restored = [pred.flip(dims).rot90(-k, (-2, -1))
                     for pred, (k, dims) in zip(outputs, views)]
         prediction = torch.stack(restored).mean(0)[0].numpy() > 0.5
-        counts += count_pixels(prediction, read_mask('test', sample))
+        counts += count_pixels(prediction, read_mask(data_dir, dataset_key, val_split, sample))
         if step % 100 == 0:
             print(f'Evaluated {step}/{len(ids)} test images', flush=True)
     return {'ofcn': pixel_metrics(counts, len(ids))}
 
 
 @torch.inference_mode()
-def score_shaban(gate, unet, ids, device):
+def score_shaban(gate, unet, ids, device, *, data_dir: Path, dataset_key: str, val_split: str):
     plain = np.zeros(4, dtype=np.int64)
     gated = np.zeros(4, dtype=np.int64)
     gate_counts = np.zeros(4, dtype=np.int64)
     for step, sample in enumerate(ids, 1):
-        image = read_image('test', sample, False)
-        mask = read_mask('test', sample)
+        image = read_image(data_dir, dataset_key, val_split, sample, False)
+        mask = read_mask(data_dir, dataset_key, val_split, sample)
         crops = torch.stack([to_tensor(crop64(image, index)) for index in range(16)]).to(device)
         targets = np.stack([crop64(mask, index) for index in range(16)])
         gate_pass = gate(crops).argmax(dim=1).cpu().numpy() == 1
@@ -257,7 +297,7 @@ def score_shaban(gate, unet, ids, device):
 
 
 @contextmanager
-def tracking(enabled, work, config):
+def tracking(enabled, work, config, ds_meta):
     if not enabled:
         yield None
         return
@@ -275,21 +315,25 @@ def tracking(enabled, work, config):
             raise SystemExit('The checkpoint is linked to a different MLflow server')
         run = mlflow.start_run(run_id=saved['run_id'])
     else:
-        mlflow.set_experiment(f'{name} / Original SOS PALSAR')
-        run = mlflow.start_run(run_name=f"{config['baseline']}-original-palsar-{config['device']}")
+        mlflow.set_experiment(f"{name} / {ds_meta['exp_suffix']}")
+        run_tag = work.name.removeprefix('run-')
+        run = mlflow.start_run(run_name=f"{run_tag}-{config['device']}")
     with run:
         if not existing:
             notes = description
-            snapshot = ROOT / 'setup' / f'{DATASET}.dagshub.dataset.json'
-            tags = {'dataset_version': DATASET}
+            snapshot = ROOT / 'setup' / f"{ds_meta['dataset_name']}.dagshub.dataset.json"
+            tags = {'dataset_version': ds_meta['dataset_name']}
             if snapshot.is_file():
                 dataset = json.loads(snapshot.read_text())
-                if dataset['dataset_name'] != DATASET or dataset['dataset_id'] != 4200:
+                if dataset.get('dataset_name') != ds_meta['dataset_name']:
                     raise ValueError('Unexpected DagsHub dataset snapshot')
+                if ds_meta['dataset_id'] is not None and dataset.get('dataset_id') != ds_meta['dataset_id']:
+                    raise ValueError('Unexpected DagsHub dataset_id')
                 mlflow.log_artifact(str(snapshot))
                 tags.update({'dagshub.datasets.dataset_id': str(dataset['dataset_id']),
                              'dagshub.datasets.datasource_id': str(dataset['datasource_id'])})
-                notes += f"\n\n[DagsHub dataset snapshot]({dataset['timed_link']})."
+                if 'timed_link' in dataset:
+                    notes += f"\n\n[DagsHub dataset snapshot]({dataset['timed_link']})."
             tags['mlflow.note.content'] = notes
             mlflow.set_tags(tags)
             params = {key: value for key, value in config.items() if key != 'stages'}
@@ -308,24 +352,27 @@ def write_json(path, values):
     temporary.replace(path)
 
 
-def run(args, work, ids, test_ids, fingerprint):
+def run(args, work, ids, test_ids, fingerprint, data_dir, ds_meta):
     device = torch.device(args.device)
     smoke = bool(args.smoke_steps)
+    dataset_key = args.dataset
     if args.baseline == 'ofcn':
         stages = {'ofcn': dict(batch=4, lr=1e-3, epochs=80, loss='weighted_bce',
                               oil_weight=2, base_channels=32)}
-        training_sets = {'ofcn': TrainPatches(ids, ofcn=True)}
+        training_sets = {'ofcn': TrainPatches(ids, data_dir=data_dir, dataset_key=dataset_key, ofcn=True)}
         descriptions = {'ofcn': (OFCN, nn.BCEWithLogitsLoss(pos_weight=torch.tensor([2.0], device=device)))}
     else:
-        gate_crops, unet_crops = shaban_training_crops(ids, min_oil=args.min_oil)
+        gate_crops, unet_crops = shaban_training_crops(
+            ids, data_dir=data_dir, dataset_key=dataset_key, min_oil=args.min_oil
+        )
         unet_stage = dict(batch=16, lr=2e-4, epochs=40, loss='generalized_dice',
                           base_channels=16)
         if args.min_oil != 0.40:
             unet_stage['min_oil'] = args.min_oil
         stages = {'gate': dict(batch=16, lr=5e-5, epochs=40, loss='cross_entropy'),
                   'unet': unet_stage}
-        training_sets = {'gate': TrainPatches(gate_crops, gate=True),
-                         'unet': TrainPatches(unet_crops)}
+        training_sets = {'gate': TrainPatches(gate_crops, data_dir=data_dir, dataset_key=dataset_key, gate=True),
+                         'unet': TrainPatches(unet_crops, data_dir=data_dir, dataset_key=dataset_key)}
         descriptions = {'gate': (ShabanGate, nn.CrossEntropyLoss()),
                         'unet': (ShabanUNet, generalized_dice)}
 
@@ -343,7 +390,7 @@ def run(args, work, ids, test_ids, fingerprint):
 
     config = dict(baseline=args.baseline, device=device.type, seed=SEED,
                   torch=str(torch.__version__), smoke_steps=args.smoke_steps,
-                  dataset=DATASET, dataset_checksums_sha256=fingerprint,
+                  dataset=ds_meta['dataset_name'], dataset_checksums_sha256=fingerprint,
                   test_pairs=0 if smoke else len(test_ids),
                   mask_threshold=128, prediction_threshold=0.5,
                   test_views=8 if args.baseline == 'ofcn' else 1,
@@ -354,7 +401,7 @@ def run(args, work, ids, test_ids, fingerprint):
     write_json(config_path, config)
     print(json.dumps(config, indent=2), flush=True)
     tracked = args.mlflow or (work / 'mlflow-run.json').exists()
-    with tracking(tracked, work, config) as tracker:
+    with tracking(tracked, work, config, ds_meta) as tracker:
         models = {}
         for stage, (build, loss_fn) in descriptions.items():
             torch.manual_seed(SEED)
@@ -367,9 +414,11 @@ def run(args, work, ids, test_ids, fingerprint):
             print('Smoke test passed: trained and reloaded all stage checkpoints', flush=True)
             return
         if args.baseline == 'ofcn':
-            results = score_ofcn(models['ofcn'], test_ids, device)
+            results = score_ofcn(models['ofcn'], test_ids, device,
+                                 data_dir=data_dir, dataset_key=dataset_key, val_split=ds_meta['val_split'])
         else:
-            results = score_shaban(models['gate'], models['unet'], test_ids, device)
+            results = score_shaban(models['gate'], models['unet'], test_ids, device,
+                                   data_dir=data_dir, dataset_key=dataset_key, val_split=ds_meta['val_split'])
         report = work / 'test-metrics.json'
         write_json(report, results)
         if tracker:
@@ -383,6 +432,7 @@ def run(args, work, ids, test_ids, fingerprint):
 def run_cli(baseline: str, description: str | None = None):
     parser = argparse.ArgumentParser(description=description or __doc__)
     parser.add_argument('--device', choices=('mps', 'cuda', 'cpu'), default='mps')
+    parser.add_argument('--dataset', choices=tuple(DATASETS), default='original-palsar')
     parser.add_argument('--smoke-steps', type=int, default=0, help='Batches per stage in a one-epoch smoke test')
     parser.add_argument('--epochs', type=int, help='Override the full-run epoch cap for each stage')
     parser.add_argument('--mlflow', action='store_true', help='Log to the OceanTrace DagsHub project')
@@ -397,13 +447,25 @@ def run_cli(baseline: str, description: str | None = None):
     if args.smoke_steps and (args.mlflow or args.epochs):
         parser.error('Use --smoke-steps by itself for a local one-epoch check')
 
-    manifest = ROOT / 'verified-sha256.txt'
+    ds_meta = DATASETS[args.dataset]
+    data_dir = ROOT / ds_meta['dir_name']
+    manifest = ds_meta['manifest_path']
     fingerprint = hashlib.sha256(manifest.read_bytes()).hexdigest() if manifest.is_file() else None
-    ids, test_ids = pairs('train'), pairs('test')
-    if fingerprint != DATASET_SHA256 or (len(ids), len(test_ids)) != (3101, 776):
-        raise SystemExit('Expected the verified original SOS PALSAR release (3,101 train / 776 test)')
+    ids = pairs(data_dir, args.dataset, 'train')
+    test_ids = pairs(data_dir, args.dataset, ds_meta['val_split'])
+    if (
+        not fingerprint
+        or (ds_meta['expected_sha256'] and fingerprint != ds_meta['expected_sha256'])
+        or (len(ids), len(test_ids)) != ds_meta['expected_counts']
+    ):
+        raise SystemExit(
+            f"Expected verified {ds_meta['dataset_name']} release {ds_meta['expected_counts']}, "
+            f"got {(len(ids), len(test_ids))}"
+        )
     cv2.setNumThreads(1)
-    default_work = f"{'smoke' if args.smoke_steps else 'run'}-{args.baseline}"
+    prefix = 'smoke' if args.smoke_steps else 'run'
+    suffix = '' if args.dataset == 'original-palsar' else f"-{ds_meta['run_suffix']}"
+    default_work = f'{prefix}-{args.baseline}{suffix}'
     work = ROOT / (args.run_name or default_work)
     work.mkdir(exist_ok=True)
     with (work / '.lock').open('a') as lock:
@@ -414,7 +476,7 @@ def run_cli(baseline: str, description: str | None = None):
                 msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             raise SystemExit(f'A trainer is already using {work}') from None
-        run(args, work, ids, test_ids, fingerprint)
+        run(args, work, ids, test_ids, fingerprint, data_dir, ds_meta)
 
 
 if __name__ == '__main__':
