@@ -115,18 +115,18 @@ def tracking(args, work, config, start_epoch, fingerprint):
             details = (ROOT / 'experiment-notes.md').read_text().strip() if (ROOT / 'experiment-notes.md').is_file() else ''
             snapshot = ROOT / 'setup' / f'{ds_version}.dagshub.dataset.json'
             if snapshot.is_file():
-                 dataset = json.loads(snapshot.read_text())
-                 mlflow.log_artifact(str(snapshot))
-                 ds_id = dataset.get('dataset_id') or dataset.get('id')
-                 src_id = dataset.get('datasource_id') or (dataset.get('datasource') or {}).get('id')
-                 if ds_id is not None:
-                     mlflow.set_tag('dagshub.datasets.dataset_id', str(ds_id))
-                 if src_id is not None:
-                     mlflow.set_tag('dagshub.datasets.datasource_id', str(src_id))
-                 link = dataset.get('timed_link') or dataset.get('link')
-                 if link:
-                     details += f"\n\n[DagsHub dataset snapshot]({link}). "
-                 details += 'Training reads the verified local copy.'
+                dataset = json.loads(snapshot.read_text())
+                mlflow.log_artifact(str(snapshot))
+                ds_id = dataset.get('dataset_id') or dataset.get('id')
+                src_id = dataset.get('datasource_id') or (dataset.get('datasource') or {}).get('id')
+                if ds_id is not None:
+                    mlflow.set_tag('dagshub.datasets.dataset_id', str(ds_id))
+                if src_id is not None:
+                    mlflow.set_tag('dagshub.datasets.datasource_id', str(src_id))
+                link = dataset.get('timed_link') or dataset.get('link')
+                if link:
+                    details += f"\n\n[DagsHub dataset snapshot]({link}). "
+                details += 'Training reads the verified local copy.'
             mlflow.set_tag('mlflow.note.content', details)
             temporary = reference.with_suffix('.tmp')
             temporary.write_text(json.dumps({
