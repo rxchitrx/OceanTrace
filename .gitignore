@@ -58,3 +58,12 @@ models/scene-disjoint/
 models/upstream/
 models/run-*
 models/smoke-*
+
+models/ais-raw-v1/
+models/ais-lstm-v2/'nmodels/ais-lstm-v1/
+
+models/ais-lstm-v2/'nmodels/ais-lstm-v1/
+
+models/ais-lstm-v1/
+
+models/ais-lstm-v2/
