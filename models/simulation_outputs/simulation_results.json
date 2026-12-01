@@ -1,0 +1,67 @@
+[
+  {
+    "case": "Case1_BusySea_palsar_516",
+    "patch_id": "palsar_516",
+    "split": "train",
+    "scene": "ALPSRP237930560",
+    "target_mmsi": 366239093,
+    "num_candidates": 91,
+    "rank_v4_mahal": 2,
+    "rank_linear": 2,
+    "rank_hermite": 3,
+    "target_mahal_v4": 11.822,
+    "target_min_dist_km_v4": 0.47
+  },
+  {
+    "case": "Case2_SharpCurve_sentinel_1909",
+    "patch_id": "sentinel_1909",
+    "split": "train",
+    "scene": "ALPSRP231220580",
+    "target_mmsi": 366010028,
+    "num_candidates": 4,
+    "rank_v4_mahal": 1,
+    "rank_linear": 1,
+    "rank_hermite": 1,
+    "target_mahal_v4": 42.55,
+    "target_min_dist_km_v4": 1.612
+  },
+  {
+    "case": "Case3_FastBullseye_sentinel_3173",
+    "patch_id": "sentinel_3173",
+    "split": "train",
+    "scene": "ALPSRP235450560",
+    "target_mmsi": 305000041,
+    "num_candidates": 4,
+    "rank_v4_mahal": 1,
+    "rank_linear": 1,
+    "rank_hermite": 1,
+    "target_mahal_v4": 30.473,
+    "target_min_dist_km_v4": 3.48
+  },
+  {
+    "case": "Case4_ZeroShotVal_palsar_2999",
+    "patch_id": "palsar_2999",
+    "split": "val",
+    "scene": "ALPSRP232970570",
+    "target_mmsi": 366021094,
+    "num_candidates": 3,
+    "rank_v4_mahal": 1,
+    "rank_linear": 1,
+    "rank_hermite": 1,
+    "target_mahal_v4": 0.31,
+    "target_min_dist_km_v4": 0.006
+  },
+  {
+    "case": "Case5_HeavySlick_sentinel_3174",
+    "patch_id": "sentinel_3174",
+    "split": "train",
+    "scene": "ALPSRP235450560",
+    "target_mmsi": 477003114,
+    "num_candidates": 4,
+    "rank_v4_mahal": 1,
+    "rank_linear": 1,
+    "rank_hermite": 1,
+    "target_mahal_v4": 16.225,
+    "target_min_dist_km_v4": 0.791
+  }
+]
