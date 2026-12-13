@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OceanTrace — Backward Drift Attribution</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --known: #1e293b;
+    --actual: #16a34a;
+    --line: #94a3b8;
+    --spline: #2563eb;
+    --model: #ea580c;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px 14px;
+    gap: 10px;
+    overflow: hidden;
+    user-select: none;
+  }
+  body.clean { padding: 10px; }
+  body.clean .bar { display: none !important; }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 6px 10px;
+    flex-shrink: 0;
+  }
+
+  .group { display: flex; align-items: center; gap: 6px; }
+
+  .seg {
+    display: inline-flex;
+    background: #eef2f6;
+    padding: 2px;
+    border-radius: 8px;
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 650;
+    padding: 4px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .seg button.active {
+    background: #fff;
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(15,23,42,0.1);
+  }
+
+  .btn {
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .btn:hover { background: #f1f5f9; }
+  .btn.dark { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.dark:hover { background: #1e293b; }
+
+  .stages { display: flex; align-items: center; gap: 4px; }
+  .st {
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .st .dot { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+  .st.done { color: #334155; }
+  .st.active {
+    color: #0f172a;
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+  }
+
+  .card {
+    flex: 1;
+    min-height: 0;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px 10px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+    flex-shrink: 0;
+  }
+  .card-title { font-size: 13px; font-weight: 700; color: var(--text); }
+  .metrics {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11.5px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+  .m { opacity: 0.16; transition: opacity 0.25s ease; }
+  .m.on { opacity: 1; }
+  .m.k { color: #1e293b; }
+  .m.b { color: #2563eb; }
+  .m.o { color: #ea580c; }
+  .m.g { color: #16a34a; }
+
+  .stage-wrap {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    border-radius: 9px;
+    overflow: hidden;
+    background: #f8fbfe;
+    border: 1px solid #eef2f6;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="group">
+    <button class="btn dark" id="btnPlay">&#9208;</button>
+    <button class="btn" id="btnReplay">&#8635;</button>
+    <button class="btn" id="btnStep">Step</button>
+    <div class="seg" id="spdSeg">
+      <button data-s="0.6">0.6&times;</button>
+      <button data-s="1" class="active">1&times;</button>
+      <button data-s="1.8">1.8&times;</button>
+    </div>
+  </div>
+
+  <div class="stages" id="stages">
+    <button class="st" data-st="0"><span class="dot" style="background:var(--known)"></span>Slick &amp; AIS</button>
+    <button class="st" data-st="1"><span class="dot" style="background:var(--spline)"></span>Currents</button>
+    <button class="st" data-st="2"><span class="dot" style="background:var(--model)"></span>Back-Drift</button>
+    <button class="st" data-st="3"><span class="dot" style="background:var(--actual)"></span>Match</button>
+  </div>
+
+  <div class="group">
+    <span id="clockPill" style="font-size:11.5px;font-weight:700;color:#475569;font-variant-numeric:tabular-nums;min-width:62px;text-align:right;">T = 0.0h</span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-top">
+    <span class="card-title">Backward Drift Attribution</span>
+    <span class="metrics">
+      <span class="m k" id="m0">Nearest 1.8 km</span>
+      <span class="m b" id="m1">1.4 kt + 3% wind</span>
+      <span class="m o" id="m2">180 particles · −4.5h</span>
+      <span class="m g" id="m3">94% match</span>
+    </span>
+  </div>
+  <div class="stage-wrap" id="wrap">
+    <canvas id="cv"></canvas>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  if (new URLSearchParams(location.search).get('clean') === '1') {
+    document.body.classList.add('clean');
+  }
+
+  const cv = document.getElementById("cv");
+  const ctx = cv.getContext("2d");
+  const wrap = document.getElementById("wrap");
+
+  // Logical coordinate space (16:9 friendly, crisp scaling)
+  const W = 1200, H = 640;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const rect = wrap.getBoundingClientRect();
+    cv.width = Math.max(1, Math.round(rect.width * dpr));
+    cv.height = Math.max(1, Math.round(rect.height * dpr));
+  }
+  window.addEventListener("resize", () => { resize(); render(elapsed); });
+  resize();
+
+  // Deterministic PRNG
+  function mulberry32(seed) {
+    return function() {
+      let t = seed += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function gaussian(rng) {
+    let u = 0, v = 0;
+    while (u === 0) u = rng();
+    while (v === 0) v = rng();
+    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+  }
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+  // Smooth ocean velocity field v(x, y) — gentle curved coastal current + windage flowing ENE
+  function flowField(x, y) {
+    const nx = x / W, ny = y / H;
+    const vx = 112 + 26 * Math.sin(ny * 3.1 + 0.4) + 18 * Math.cos(nx * 2.5 - 0.8);
+    const vy = -44 + 42 * Math.sin(nx * 3.8 - 1.2) - 14 * Math.cos(ny * 3.0);
+    return [vx, vy];
+  }
+
+  // Detected oil slick center at T = 0h (upper-right ocean)
+  const SLICK = [878, 224];
+
+  // Integrate mean backward trajectory for 4.5 hours using RK2 midpoint
+  const N_STEPS = 72;
+  const DT = 4.5 / N_STEPS; // hours per step
+
+  function advectBackward(x0, y0, rng, diffScale) {
+    const pts = [[x0, y0]];
+    let x = x0, y = y0;
+    for (let s = 0; s < N_STEPS; s++) {
+      const [vx1, vy1] = flowField(x, y);
+      const mx = x - vx1 * DT * 0.5;
+      const my = y - vy1 * DT * 0.5;
+      const [vx2, vy2] = flowField(mx, my);
+      const jitterX = rng ? gaussian(rng) * diffScale * Math.sqrt(DT) : 0;
+      const jitterY = rng ? gaussian(rng) * diffScale * Math.sqrt(DT) : 0;
+      x = x - vx2 * DT + jitterX;
+      y = y - vy2 * DT + jitterY;
+      pts.push([x, y]);
+    }
+    return pts;
+  }
+
+  // Precompute deterministic mean path + 180 Lagrangian particles
+  const meanPath = advectBackward(SLICK[0], SLICK[1], null, 0);
+  const ORIGIN = meanPath[meanPath.length - 1];
+
+  const rngP = mulberry32(4207);
+  const PARTICLES = [];
+  for (let i = 0; i < 180; i++) {
+    // Seed particles along the slick's elongated footprint
+    const a = (rngP() - 0.5) * 44;
+    const b = gaussian(rngP) * 7.5;
+    const ang = -0.34;
+    const sx = SLICK[0] + a * Math.cos(ang) - b * Math.sin(ang);
+    const sy = SLICK[1] + a * Math.sin(ang) + b * Math.cos(ang);
+    PARTICLES.push(advectBackward(sx, sy, rngP, 18.5));
+  }
+
+  // Precompute smooth ocean streamlines across the full domain
+  const rngS = mulberry32(991);
+  const STREAMLINES = [];
+  for (let i = 0; i < 64; i++) {
+    let sx = rngS() * W;
+    let sy = rngS() * H;
+    const pts = [[sx, sy]];
+    for (let k = 0; k < 28; k++) {
+      const [vx, vy] = flowField(sx, sy);
+      sx += vx * 0.055;
+      sy += vy * 0.055;
+      pts.push([sx, sy]);
+    }
+    STREAMLINES.push({ pts, phase: rngS() });
+  }
+
+  // Vessel A (Decoy — closest to slick at T=0, passing just north/east)
+  const VESSEL_A = [
+    [665, 92], [735, 114], [806, 134], [878, 152], [952, 168], [1032, 182], [1110, 196]
+  ];
+  const VESSEL_A_T0 = [914, 160];
+
+  // Vessel B (True Source — passes directly through ORIGIN at T = -4.5h)
+  // Build smooth track centered on ORIGIN
+  const VESSEL_B = [
+    [ORIGIN[0] - 210, ORIGIN[1] + 150],
+    [ORIGIN[0] - 108, ORIGIN[1] + 82],
+    [ORIGIN[0],       ORIGIN[1]],
+    [ORIGIN[0] + 112, ORIGIN[1] - 66],
+    [ORIGIN[0] + 225, ORIGIN[1] - 118],
+    [ORIGIN[0] + 340, ORIGIN[1] - 150]
+  ];
+  // Blackout segment around ORIGIN (indices 1..3)
+  const VESSEL_B_PRE = VESSEL_B.slice(0, 2);
+  const VESSEL_B_GAP = VESSEL_B.slice(1, 4);
+  const VESSEL_B_POST = VESSEL_B.slice(3);
+
+  // Stage timing
+  const STAGE_DUR = [8650, 7250, 16350, 10550];
+  const STAGE_GAP = 0;
+  const STAGE_STARTS = [];
+  let totalDur = 0;
+  for (let i = 0; i < STAGE_DUR.length; i++) {
+    STAGE_STARTS.push(totalDur);
+    totalDur += STAGE_DUR[i] + (i < STAGE_DUR.length - 1 ? STAGE_GAP : 400);
+  }
+
+  let playing = true;
+  let speed = 1.0;
+  let stopAfter = null;
+  let elapsed = 0;
+  let lastTs = null;
+
+  function sp(t, i) {
+    const s = STAGE_STARTS[i], d = STAGE_DUR[i];
+    return t <= s ? 0 : t >= s + d ? 1 : (t - s) / d;
+  }
+
+  // Smooth spline helper for vessel tracks
+  function samplePoly(pts, frac) {
+    if (frac <= 0) return [pts[0]];
+    if (frac >= 1) return pts;
+    const totalSegs = pts.length - 1;
+    const f = frac * totalSegs;
+    const idx = Math.floor(f);
+    const rem = f - idx;
+    const out = pts.slice(0, idx + 1);
+    if (idx < totalSegs) {
+      const a = pts[idx], b = pts[idx + 1];
+      out.push([a[0] + (b[0] - a[0]) * rem, a[1] + (b[1] - a[1]) * rem]);
+    }
+    return out;
+  }
+
+  function strokeSmooth(pts, color, width, dash = [], alpha = 1) {
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPill(x, y, text, bg, fg, border) {
+    ctx.save();
+    ctx.font = '650 12px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 16, ph = 24;
+    const rx = x - pw / 2, ry = y - ph / 2;
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, pw, ph, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = fg;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
+
+  function drawSlick(cx, cy, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.34);
+    ctx.globalAlpha = alpha;
+
+    // Outer translucent sheen
+    const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, 56);
+    grad.addColorStop(0, "rgba(15, 23, 42, 0.42)");
+    grad.addColorStop(0.55, "rgba(30, 41, 59, 0.16)");
+    grad.addColorStop(1, "rgba(30, 41, 59, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 62, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Realistic organic multi-lobe oil slick core
+    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+    ctx.beginPath();
+    ctx.moveTo(-42, 3);
+    ctx.bezierCurveTo(-36, -11, -14, -14, 6, -9);
+    ctx.bezierCurveTo(22, -5, 38, -11, 44, -2);
+    ctx.bezierCurveTo(47, 5, 30, 12, 12, 10);
+    ctx.bezierCurveTo(-4, 8, -22, 15, -36, 10);
+    ctx.bezierCurveTo(-43, 8, -45, 6, -42, 3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner dense core
+    ctx.fillStyle = "rgba(2, 6, 23, 0.92)";
+    ctx.beginPath();
+    ctx.ellipse(-4, 0, 22, 5.5, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function render(t) {
+    const p0 = sp(t, 0), p1 = sp(t, 1), p2 = sp(t, 2), p3 = sp(t, 3);
+    const e0 = ease(p0), e1 = ease(p1), e2 = ease(p2), e3 = ease(p3);
+    const cur = t >= STAGE_STARTS[3] ? 3 : t >= STAGE_STARTS[2] ? 2 : t >= STAGE_STARTS[1] ? 1 : 0;
+
+    document.querySelectorAll("#stages .st").forEach((el, i) => {
+      el.classList.toggle("active", i === cur && t < totalDur);
+      el.classList.toggle("done", sp(t, i) >= 1);
+    });
+
+    // Update header metrics & live clock
+    document.getElementById("m0").classList.toggle("on", p0 > 0.6);
+    document.getElementById("m1").classList.toggle("on", p1 > 0.25);
+    document.getElementById("m2").classList.toggle("on", p2 > 0.2);
+    document.getElementById("m3").classList.toggle("on", p3 > 0.3);
+
+    let clockStr = "T = 0.0h";
+    if (p2 > 0 && p3 === 0) clockStr = `T = −${(4.5 * e2).toFixed(1)}h`;
+    else if (p3 > 0) clockStr = `T = −${(4.5 * (1 - e3)).toFixed(1)}h`;
+    document.getElementById("clockPill").textContent = clockStr;
+
+    // Fit logical 1200x640 cleanly into canvas
+    ctx.save();
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const sx = cv.width / W, sy = cv.height / H;
+    const sc = Math.min(sx, sy);
+    const ox = (cv.width - W * sc) / 2;
+    const oy = (cv.height - H * sc) / 2;
+    ctx.translate(ox, oy);
+    ctx.scale(sc, sc);
+
+    // Subtle clean coordinate graticule
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.65;
+    for (let gx = 100; gx < W; gx += 120) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+    }
+    for (let gy = 80; gy < H; gy += 120) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // STAGE 1: Silky animated ocean current streamlines
+    if (p1 > 0) {
+      const flowAlpha = e1 * 0.45;
+      const animShift = (t * 0.00028) % 1;
+      for (const sl of STREAMLINES) {
+        const phase = (sl.phase + animShift) % 1;
+        const head = Math.floor(phase * (sl.pts.length - 1));
+        const tail = Math.max(0, head - 11);
+        if (head - tail < 2) continue;
+        const sub = sl.pts.slice(tail, head + 1);
+        const pStart = sub[0], pEnd = sub[sub.length - 1];
+        const g = ctx.createLinearGradient(pStart[0], pStart[1], pEnd[0], pEnd[1]);
+        g.addColorStop(0, "rgba(37, 99, 235, 0)");
+        g.addColorStop(0.7, `rgba(37, 99, 235, ${(flowAlpha * 0.75).toFixed(3)})`);
+        g.addColorStop(1, `rgba(37, 99, 235, ${flowAlpha.toFixed(3)})`);
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 1.65;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(sub[0][0], sub[0][1]);
+        for (let k = 1; k < sub.length; k++) ctx.lineTo(sub[k][0], sub[k][1]);
+        ctx.stroke();
+
+        // Tiny subtle arrowhead at streamline tip
+        if (sub.length >= 2) {
+          const prev = sub[sub.length - 2];
+          const ang = Math.atan2(pEnd[1] - prev[1], pEnd[0] - prev[0]);
+          ctx.fillStyle = `rgba(37, 99, 235, ${flowAlpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(pEnd[0], pEnd[1]);
+          ctx.lineTo(pEnd[0] - 6 * Math.cos(ang - 0.45), pEnd[1] - 6 * Math.sin(ang - 0.45));
+          ctx.lineTo(pEnd[0] - 6 * Math.cos(ang + 0.45), pEnd[1] - 6 * Math.sin(ang + 0.45));
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    // STAGE 0: AIS Vessel Tracks
+    // Vessel A (decoy)
+    const vaPts = samplePoly(VESSEL_A, e0);
+    strokeSmooth(vaPts, "#94a3b8", 2.6, [], 0.9);
+    if (p0 > 0.65) {
+      const aAlpha = clamp((p0 - 0.65) / 0.35);
+      // Naive proximity dashed connector
+      strokeSmooth([SLICK, VESSEL_A_T0], "#94a3b8", 1.8, [6, 5], aAlpha * 0.85);
+      ctx.save();
+      ctx.globalAlpha = aAlpha;
+      ctx.fillStyle = "#64748b";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(VESSEL_A_T0[0], VESSEL_A_T0[1], 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      drawPill(VESSEL_A_T0[0] + 62, VESSEL_A_T0[1] - 28, "Vessel A · 1.8 km", "rgba(255,255,255,0.92)", "#64748b", "#cbd5e1");
+    }
+
+    // Vessel B (true source with AIS blackout gap)
+    strokeSmooth(samplePoly(VESSEL_B_PRE, clamp(e0 / 0.45)), "#1e293b", 3.0, [], 0.95);
+    if (e0 > 0.55) {
+      strokeSmooth(samplePoly(VESSEL_B_POST, clamp((e0 - 0.55) / 0.45)), "#1e293b", 3.0, [], 0.95);
+    }
+    // Gap endpoints
+    if (e0 > 0.44) {
+      for (const ep of [VESSEL_B[1], VESSEL_B[3]]) {
+        ctx.fillStyle = "#0f172a";
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(ep[0], ep[1], 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+
+    // STAGE 2: 180-Particle Lagrangian Backward Drift Ensemble
+    if (p2 > 0) {
+      const stepFloat = e2 * N_STEPS;
+      const stepIdx = Math.min(N_STEPS, Math.floor(stepFloat));
+      const rem = stepFloat - stepIdx;
+
+      // Soft translucent particle trails + live orange particles
+      ctx.save();
+      ctx.lineCap = "round";
+      for (let i = 0; i < PARTICLES.length; i++) {
+        const path = PARTICLES[i];
+        const tailStart = Math.max(0, stepIdx - 18);
+        ctx.strokeStyle = "rgba(234, 88, 12, 0.12)";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(path[tailStart][0], path[tailStart][1]);
+        for (let k = tailStart + 1; k <= stepIdx; k++) ctx.lineTo(path[k][0], path[k][1]);
+        let lx = path[stepIdx][0], ly = path[stepIdx][1];
+        if (stepIdx < N_STEPS) {
+          lx += (path[stepIdx + 1][0] - lx) * rem;
+          ly += (path[stepIdx + 1][1] - ly) * rem;
+          ctx.lineTo(lx, ly);
+        }
+        ctx.stroke();
+
+        // Particle dot
+        ctx.fillStyle = "rgba(234, 88, 12, 0.55)";
+        ctx.beginPath();
+        ctx.arc(lx, ly, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Clean mean backward trajectory
+      const meanSub = samplePoly(meanPath, e2);
+      strokeSmooth(meanSub, "#ea580c", 3.0, [], 0.92);
+
+      // Soft probability cloud contour forming around ORIGIN
+      if (p2 > 0.72) {
+        const hA = clamp((p2 - 0.72) / 0.28);
+        ctx.save();
+        const cg = ctx.createRadialGradient(ORIGIN[0], ORIGIN[1], 8, ORIGIN[0], ORIGIN[1], 76);
+        cg.addColorStop(0, `rgba(234, 88, 12, ${(hA * 0.22).toFixed(3)})`);
+        cg.addColorStop(0.65, `rgba(234, 88, 12, ${(hA * 0.08).toFixed(3)})`);
+        cg.addColorStop(1, "rgba(234, 88, 12, 0)");
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.ellipse(ORIGIN[0], ORIGIN[1], 80, 56, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(234, 88, 12, ${(hA * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.ellipse(ORIGIN[0], ORIGIN[1], 66, 46, -0.35, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // STAGE 3: Bi-LSTM Gap Bridge + Forward Drift Confirmation onto Slick
+    if (p3 > 0) {
+      // Bridge the AIS blackout directly through ORIGIN
+      const gapPts = samplePoly(VESSEL_B_GAP, clamp(e3 * 1.4));
+      strokeSmooth(gapPts, "#ea580c", 3.2, [7, 5], 0.95);
+
+      // Forward confirmation curve from ORIGIN -> SLICK
+      const fwdPts = samplePoly([...meanPath].reverse(), e3);
+      strokeSmooth(fwdPts, "#16a34a", 3.2, [], 0.92);
+
+      // Moving green validation pulse
+      if (e3 > 0.02 && e3 < 0.98) {
+        const tip = fwdPts[fwdPts.length - 1];
+        ctx.fillStyle = "#16a34a";
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(tip[0], tip[1], 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+
+      // Culprit lock ring at ORIGIN
+      const ringA = clamp(p3 * 3);
+      ctx.save();
+      ctx.globalAlpha = ringA;
+      ctx.fillStyle = "rgba(22, 163, 74, 0.16)";
+      ctx.strokeStyle = "#16a34a";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(ORIGIN[0], ORIGIN[1], 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#16a34a";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(ORIGIN[0], ORIGIN[1], 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+
+      drawPill(ORIGIN[0], ORIGIN[1] + 42, "Vessel B · T − 4.5h", "#f0fdf4", "#15803d", "#86efac");
+    }
+
+    // Oil Slick drawn cleanly on top
+    drawSlick(SLICK[0], SLICK[1], clamp(p0 * 3.5));
+    if (p0 > 0.25) {
+      drawPill(SLICK[0], SLICK[1] - 34, "SAR Oil Slick", "rgba(255,255,255,0.94)", "#0f172a", "#cbd5e1");
+    }
+
+    ctx.restore();
+  }
+
+  function tick(ts) {
+    if (lastTs === null) lastTs = ts;
+    const dt = (ts - lastTs) * speed;
+    lastTs = ts;
+    if (playing) {
+      elapsed += dt;
+      if (stopAfter !== null) {
+        const end = STAGE_STARTS[stopAfter] + STAGE_DUR[stopAfter];
+        if (elapsed >= end) { elapsed = end; playing = false; stopAfter = null; syncPlay(); }
+      }
+      if (elapsed >= totalDur) { elapsed = totalDur; playing = false; syncPlay(); }
+      render(elapsed);
+    } else if (elapsed >= STAGE_STARTS[1]) {
+      // Keep subtle current streamlines alive when paused after currents appear
+      render(elapsed);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function syncPlay() {
+    document.getElementById("btnPlay").innerHTML = playing ? "&#9208;" : "&#9654;";
+  }
+
+  document.getElementById("btnPlay").addEventListener("click", () => {
+    if (!playing && elapsed >= totalDur) elapsed = 0;
+    stopAfter = null; playing = !playing; syncPlay();
+  });
+  document.getElementById("btnReplay").addEventListener("click", () => {
+    elapsed = 0; stopAfter = null; playing = true; syncPlay(); render(0);
+  });
+  document.getElementById("btnStep").addEventListener("click", () => {
+    let nxt = 0;
+    for (let i = 0; i < STAGE_DUR.length; i++) {
+      if (elapsed < STAGE_STARTS[i] + STAGE_DUR[i] - 20) { nxt = i; break; }
+      nxt = (i + 1) % STAGE_DUR.length;
+    }
+    if (elapsed >= totalDur - 20) { elapsed = 0; nxt = 0; }
+    else if (elapsed < STAGE_STARTS[nxt]) elapsed = STAGE_STARTS[nxt];
+    stopAfter = nxt; playing = true; syncPlay();
+  });
+  document.querySelectorAll("#stages .st").forEach(b => {
+    b.addEventListener("click", () => {
+      const i = Number(b.dataset.st);
+      elapsed = STAGE_STARTS[i]; stopAfter = i; playing = true; syncPlay(); render(elapsed);
+    });
+  });
+  document.querySelectorAll("#spdSeg button").forEach(b => {
+    b.addEventListener("click", () => {
+      speed = Number(b.dataset.s);
+      document.querySelectorAll("#spdSeg button").forEach(x => x.classList.toggle("active", x === b));
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "Space") { e.preventDefault(); document.getElementById("btnPlay").click(); }
+    else if (e.key === "r" || e.key === "R") document.getElementById("btnReplay").click();
+  });
+
+  window.oceanTraceDrift = {
+    duration: totalDur / 1000,
+    seek(seconds) {
+      elapsed = clamp(seconds * 1000, 0, totalDur);
+      playing = false; stopAfter = null; syncPlay(); render(elapsed);
+    }
+  };
+
+  render(0);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OceanTrace — The Missing Interval</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --known: #1e293b;
+    --actual: #16a34a;
+    --spline: #2563eb;
+    --model: #ea580c;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px 14px;
+    gap: 10px;
+    overflow: hidden;
+    user-select: none;
+  }
+  body.clean { padding: 10px; }
+  body.clean .bar { display: none !important; }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 6px 10px;
+    flex-shrink: 0;
+  }
+
+  .group { display: flex; align-items: center; gap: 6px; }
+
+  .seg {
+    display: inline-flex;
+    background: #eef2f6;
+    padding: 2px;
+    border-radius: 8px;
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 650;
+    padding: 4px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .seg button.active {
+    background: #fff;
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(15,23,42,0.1);
+  }
+
+  .btn {
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .btn:hover { background: #f1f5f9; }
+  .btn.dark { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.dark:hover { background: #1e293b; }
+
+  .stages { display: flex; align-items: center; gap: 4px; }
+  .st {
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .st .dot { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+  .st.done { color: #334155; }
+  .st.active {
+    color: #0f172a;
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+  }
+
+  .card {
+    flex: 1;
+    min-height: 0;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 14px 12px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+    flex-shrink: 0;
+  }
+  .card-title { font-size: 13px; font-weight: 700; color: var(--text); }
+  .metrics {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11.5px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+  .m { opacity: 0.16; transition: opacity 0.25s ease; }
+  .m.on { opacity: 1; }
+  .m.g { color: #16a34a; }
+  .m.o { color: #ea580c; }
+  .m.k { color: #0f172a; }
+
+  .stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    border-radius: 9px;
+    background: #f8fbfe;
+    border: 1px solid #eef2f6;
+    overflow: hidden;
+  }
+  .stage svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .ais-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #f0fdf4;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+  }
+  .ais-pill.off {
+    background: #fff7ed;
+    color: #c2410c;
+    border-color: #fed7aa;
+  }
+  .ais-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #16a34a;
+  }
+  .ais-pill.off .ais-dot {
+    background: #ea580c;
+  }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="group">
+    <button class="btn dark" id="btnPlay">&#9208;</button>
+    <button class="btn" id="btnReplay">&#8635;</button>
+    <button class="btn" id="btnStep">Step</button>
+    <div class="seg" id="spdSeg">
+      <button data-s="0.6">0.6&times;</button>
+      <button data-s="1" class="active">1&times;</button>
+      <button data-s="1.8">1.8&times;</button>
+    </div>
+  </div>
+
+  <div class="stages" id="stages">
+    <button class="st" data-st="0"><span class="dot" style="background:var(--actual)"></span>Under Way</button>
+    <button class="st" data-st="1"><span class="dot" style="background:var(--model)"></span>AIS Off</button>
+    <button class="st" data-st="2"><span class="dot" style="background:var(--known)"></span>Discharge</button>
+    <button class="st" data-st="3"><span class="dot" style="background:var(--spline)"></span>AIS Gap</button>
+  </div>
+
+  <div class="group">
+    <span class="ais-pill" id="aisPill"><span class="ais-dot"></span><span id="aisTxt">AIS ON</span></span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-top">
+    <span class="card-title">The Missing Interval</span>
+    <span class="metrics">
+      <span class="m g" id="m0">Transmitting</span>
+      <span class="m o" id="m1">Switch OFF</span>
+      <span class="m k" id="m2">Unreported Slick</span>
+      <span class="m o" id="m3">AIS Gap</span>
+    </span>
+  </div>
+
+  <div class="stage">
+    <svg id="svg" viewBox="0 0 1120 560" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <radialGradient id="oilSheen" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#0f172a" stop-opacity="0.38"/>
+          <stop offset="60%" stop-color="#1e293b" stop-opacity="0.14"/>
+          <stop offset="100%" stop-color="#1e293b" stop-opacity="0"/>
+        </radialGradient>
+        <filter id="hullShadow" x="-15%" y="-25%" width="130%" height="150%">
+          <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.12"/>
+        </filter>
+      </defs>
+
+      <!-- Subtle light graticule -->
+      <g stroke="#e2e8f0" stroke-width="0.8" opacity="0.65">
+        <path d="M0 140H1120 M0 280H1120 M0 420H1120 M224 0V560 M448 0V560 M672 0V560 M896 0V560"/>
+      </g>
+
+      <g id="camera">
+        <!-- Gentle animated water ripples -->
+        <g id="water" stroke="#cbd5e1" stroke-width="1.2" fill="none" stroke-linecap="round" opacity="0.7"></g>
+
+        <!-- Reported AIS Track (before gap & after gap) -->
+        <g id="tracks" fill="none" stroke-linecap="round">
+          <path id="beforeTrack" d="M90 280H160" stroke="#1e293b" stroke-width="3"/>
+          <path id="gapTrack" d="M340 280H800" stroke="#ea580c" stroke-width="2.4" stroke-dasharray="7 6" opacity="0"/>
+          <path id="afterTrack" d="M800 280H920" stroke="#1e293b" stroke-width="3" opacity="0"/>
+        </g>
+
+        <!-- Oil Slick (organic feathered sheen + dense multi-lobe core) -->
+        <g id="oil" opacity="0" transform="translate(575 342) scale(0.1)">
+          <ellipse cx="0" cy="4" rx="92" ry="42" fill="url(#oilSheen)"/>
+          <path d="M-74,-6 C-74,-26 -48,-32 -28,-25 C-14,-40 12,-33 26,-23 C45,-28 68,-17 62,-4 C84,4 72,22 50,22 C36,36 12,26 -2,30 C-22,36 -34,18 -50,24 C-72,26 -88,8 -74,-6 Z" fill="#0f172a" fill-opacity="0.88"/>
+          <path d="M-46,-4 C-26,-16 -6,-10 14,-14 C32,-17 48,-6 40,6 C30,17 4,14 -16,15 C-34,16 -52,6 -46,-4 Z" fill="#020617" fill-opacity="0.9"/>
+        </g>
+
+        <!-- Vessel wake -->
+        <g id="wake" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round"></g>
+
+        <!-- Top-Down Vessel (crisp architectural light-mode hull) -->
+        <g id="vessel" transform="translate(260 280)" filter="url(#hullShadow)">
+          <!-- Outer hull -->
+          <path d="M-102,-35 L58,-35 Q94,-33 124,0 Q94,33 58,35 L-102,35 Q-109,0 -102,-35 Z" fill="#1e293b" stroke="#0f172a" stroke-width="1.6"/>
+          <!-- Inner deck -->
+          <path d="M-96,-29 L56,-29 Q86,-27 112,0 Q86,27 56,29 L-96,29 Q-101,0 -96,-29 Z" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+          <!-- Cargo hatches -->
+          <g id="deckParts"></g>
+          <!-- Bridge superstructure (stern) -->
+          <rect x="-86" y="-26" width="38" height="52" rx="3" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+          <rect x="-81" y="-20" width="24" height="40" rx="2" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="0.9"/>
+          <!-- Bridge windows -->
+          <rect x="-53" y="-17" width="4" height="34" rx="1" fill="#334155"/>
+          <!-- Funnel -->
+          <rect x="-74" y="-8" width="14" height="16" rx="2" fill="#0f172a"/>
+          <rect x="-71" y="-5" width="8" height="10" rx="1" fill="#475569"/>
+
+          <!-- On-board AIS Transmitter Switch Module (visibly toggles ON/OFF) -->
+          <rect x="-38" y="-15" width="24" height="30" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+          <rect x="-31" y="-9" width="10" height="18" rx="5" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="1"/>
+          <circle id="switchKnob" cx="-26" cy="-4" r="4" fill="#16a34a"/>
+
+          <!-- Expanding AIS signal pulse rings -->
+          <g id="pulses" fill="none" stroke="#16a34a" stroke-width="1.5"></g>
+
+          <!-- Discharge pipe & flow -->
+          <rect x="4" y="33" width="9" height="4" rx="1" fill="#0f172a"/>
+          <g id="discharge" opacity="0">
+            <path d="M8.5,37 Q10,50 -2,60" fill="none" stroke="#0f172a" stroke-width="7" stroke-linecap="round"/>
+          </g>
+        </g>
+
+        <!-- Last reported AIS dot & Resumed AIS dot -->
+        <g id="lastDot" opacity="0">
+          <circle cx="340" cy="280" r="9" fill="#ea580c" fill-opacity="0.16" stroke="#ea580c" stroke-width="1.5"/>
+          <circle cx="340" cy="280" r="4.5" fill="#ea580c" stroke="#ffffff" stroke-width="1.8"/>
+        </g>
+        <g id="resumeDot" opacity="0">
+          <circle cx="800" cy="280" r="4.5" fill="#16a34a" stroke="#ffffff" stroke-width="1.8"/>
+        </g>
+
+        <!-- Minimal spatial callout pills -->
+        <g id="gapPill" transform="translate(570 242)" opacity="0">
+          <rect x="-46" y="-12" width="92" height="24" rx="12" fill="#fff7ed" stroke="#fdba74" stroke-width="1.2"/>
+          <text x="0" y="4" text-anchor="middle" fill="#c2410c" font-size="11" font-weight="700">AIS Gap</text>
+        </g>
+        <g id="slickPill" transform="translate(575 404)" opacity="0">
+          <rect x="-52" y="-12" width="104" height="24" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+          <text x="0" y="4" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700">Oil Slick</text>
+        </g>
+      </g>
+    </svg>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  if (new URLSearchParams(location.search).get('clean') === '1') {
+    document.body.classList.add('clean');
+  }
+
+  const $ = id => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const add = (tag, attrs, parent) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    parent.appendChild(el);
+    return el;
+  };
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const smooth = (a, b, t) => { const x = clamp((t - a) / (b - a)); return x * x * (3 - 2 * x); };
+  const mix = (a, b, t) => a + (b - a) * t;
+
+  // Populate subtle water ripples
+  const waves = [];
+  for (let i = 0; i < 30; i++) {
+    const x = 60 + (i * 157) % 1020;
+    const y = 70 + (i * 73) % 420;
+    if (y > 235 && y < 325) continue;
+    waves.push({
+      x, y,
+      el: add("path", { d: `M${x} ${y} q7 -3.5 14 0 t14 0` }, $("water"))
+    });
+  }
+
+  // Populate crisp cargo hatches on deck
+  for (let i = 0; i < 3; i++) {
+    const x = -2 + i * 26;
+    add("rect", { x, y: -20, width: 20, height: 40, rx: 2, fill: "#cbd5e1", stroke: "#94a3b8", "stroke-width": 1 }, $("deckParts"));
+    add("line", { x1: x + 10, y1: -19, x2: x + 10, y2: 19, stroke: "#94a3b8", "stroke-width": 0.9 }, $("deckParts"));
+  }
+
+  const pulseNodes = [0, 1, 2].map(() => add("circle", { cx: -26, cy: 0, r: 16 }, $("pulses")));
+  const wakes = [0, 1, 2, 3].map(() => add("path", { d: "" }, $("wake")));
+
+  // 4 stages synced to Rachit's exact spoken voiceover (26.55s total)
+  const STAGE_DUR = [10600, 5900, 4200, 3600];
+  const STAGE_GAP = 0;
+  const STAGE_STARTS = [];
+  let totalDur = 0;
+  for (let i = 0; i < STAGE_DUR.length; i++) {
+    STAGE_STARTS.push(totalDur);
+    totalDur += STAGE_DUR[i];
+  }
+
+  let playing = true;
+  let speed = 1.0;
+  let stopAfter = null;
+  let elapsed = 0;
+  let lastTs = null;
+
+  function sp(t, i) {
+    const s = STAGE_STARTS[i], d = STAGE_DUR[i];
+    return t <= s ? 0 : t >= s + d ? 1 : (t - s) / d;
+  }
+
+  function render(t) {
+    const p0 = sp(t, 0), p1 = sp(t, 1), p2 = sp(t, 2), p3 = sp(t, 3);
+    const cur = t >= STAGE_STARTS[3] ? 3 : t >= STAGE_STARTS[2] ? 2 : t >= STAGE_STARTS[1] ? 1 : 0;
+
+    document.querySelectorAll("#stages .st").forEach((el, i) => {
+      el.classList.toggle("active", i === cur && t < totalDur);
+      el.classList.toggle("done", sp(t, i) >= 1);
+    });
+
+    // Realistic choreography:
+    // Stage 0: sail 180 -> 360 with AIS ON
+    // Stage 1: switch AIS OFF at x=360 (last ping freezes at 340), then sail dark forward 360 -> 545
+    // Stage 2: discharge oil while gliding forward mid-gap 545 -> 610 (slick forms at 575)
+    // Stage 3: sail dark away 610 -> 825, switch AIS back ON (resumes at 800), sail to 980
+    const aisOff = (p1 >= 0.22) && (p3 < 0.22);
+    let xPos = 160;
+    if (p1 === 0) {
+      xPos = mix(160, 360, smooth(0, 1, p0));
+    } else if (p2 === 0) {
+      xPos = mix(360, 540, smooth(0.28, 1, p1));
+    } else if (p3 === 0) {
+      xPos = mix(540, 760, smooth(0, 1, p2));
+    } else {
+      xPos = mix(760, 965, smooth(0, 0.96, p3));
+    }
+
+    // Gentle camera tracking: zoom in on AIS switch & dark transit, pull back on "miles away from that dumped oil"
+    const zoom = 1
+      + 0.30 * smooth(0.05, 0.32, p1)
+      - 0.30 * smooth(0.22, 0.80, p3);
+    const camCenter = (p3 === 0)
+      ? mix(380, 575, smooth(0.25, 1, p1))
+      : mix(575, 560, smooth(0.22, 0.80, p3));
+
+    $("camera").setAttribute("transform", `translate(${(560 - camCenter * zoom).toFixed(1)} ${(280 * (1 - zoom)).toFixed(1)}) scale(${zoom.toFixed(4)})`);
+    $("vessel").setAttribute("transform", `translate(${xPos.toFixed(1)} 280)`);
+
+    // Subtle water drift
+    waves.forEach((w, i) => {
+      w.el.setAttribute("transform", `translate(${(-(t * 0.012) % 40).toFixed(1)} ${(Math.sin(t * 0.0012 + i) * 1.1).toFixed(1)})`);
+    });
+
+    // Wake behind vessel
+    wakes.forEach((w, i) => {
+      const side = i % 2 ? 1 : -1;
+      const d = 8 + Math.floor(i / 2) * 8;
+      w.setAttribute("d", `M${(xPos - 104).toFixed(1)} ${280 + side * d} Q${(xPos - 140).toFixed(1)} ${280 + side * (d + 7)} ${(xPos - 182 - i * 8).toFixed(1)} ${280 + side * (d + 13)}`);
+      w.setAttribute("opacity", (0.55 - 0.35 * p2 + 0.35 * p3).toFixed(2));
+    });
+
+    // On-board AIS switch knob animation
+    const swOff = smooth(0.18, 0.32, p1);
+    const swOn = smooth(0.12, 0.28, p3);
+    const knobY = mix(-4, 4, swOff) - mix(0, 8, swOn);
+    $("switchKnob").setAttribute("cy", knobY.toFixed(1));
+    $("switchKnob").setAttribute("fill", aisOff ? "#ea580c" : "#16a34a");
+
+    // Expanding AIS pulse rings when transmitting
+    $("pulses").setAttribute("opacity", aisOff ? "0" : "1");
+    pulseNodes.forEach((p, i) => {
+      const q = ((t * 0.00055) + i / 3) % 1;
+      p.setAttribute("r", (18 + q * 48).toFixed(1));
+      p.setAttribute("opacity", ((1 - q) * 0.55).toFixed(2));
+    });
+
+    // Reported AIS tracks (freeze at x=340 when AIS turns off; resume far downstream at x=800)
+    const beforeEnd = Math.min(340, xPos - 20);
+    $("beforeTrack").setAttribute("d", `M90 280 H${Math.max(90, beforeEnd).toFixed(1)}`);
+    $("lastDot").setAttribute("opacity", smooth(0.22, 0.42, p1).toFixed(2));
+
+    const resumed = p3 >= 0.22;
+    $("resumeDot").setAttribute("opacity", smooth(0.22, 0.34, p3).toFixed(2));
+    $("afterTrack").setAttribute("opacity", resumed ? "1" : "0");
+    if (resumed) {
+      $("afterTrack").setAttribute("d", `M800 280 H${Math.max(800, xPos - 25).toFixed(1)}`);
+    }
+
+    // Dashed orange gap highlight & pill spanning 340 -> 800
+    const gapReveal = smooth(0.35, 0.72, p3);
+    $("gapTrack").setAttribute("opacity", gapReveal.toFixed(2));
+    $("gapPill").setAttribute("opacity", gapReveal.toFixed(2));
+
+    // Oil discharge & slick spread right in the middle of the dark gap (x=575)
+    const spillP = smooth(0.22, 0.82, p2);
+    $("discharge").setAttribute("opacity", (smooth(0.22, 0.32, p2) * (1 - smooth(0.70, 0.84, p2))).toFixed(2));
+    $("oil").setAttribute("opacity", smooth(0.22, 0.36, p2).toFixed(2));
+    $("oil").setAttribute("transform", `translate(575 342) scale(${(0.08 + spillP * 1.02).toFixed(3)} ${(0.08 + spillP * 0.80).toFixed(3)})`);
+    $("slickPill").setAttribute("opacity", smooth(0.6, 0.9, p2).toFixed(2));
+
+    // Header metrics & status pill
+    $("m0").classList.toggle("on", p0 > 0.1);
+    $("m1").classList.toggle("on", p1 > 0.45);
+    $("m2").classList.toggle("on", p2 > 0.25);
+    $("m3").classList.toggle("on", p3 > 0.55);
+
+    const pill = $("aisPill");
+    pill.classList.toggle("off", aisOff);
+    $("aisTxt").textContent = aisOff ? "AIS SILENT" : "AIS ON";
+  }
+
+  function tick(ts) {
+    if (lastTs === null) lastTs = ts;
+    const dt = (ts - lastTs) * speed;
+    lastTs = ts;
+    if (playing) {
+      elapsed += dt;
+      if (stopAfter !== null) {
+        const end = STAGE_STARTS[stopAfter] + STAGE_DUR[stopAfter];
+        if (elapsed >= end) { elapsed = end; playing = false; stopAfter = null; syncPlay(); }
+      }
+      if (elapsed >= totalDur) { elapsed = totalDur; playing = false; syncPlay(); }
+      render(elapsed);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function syncPlay() {
+    $("btnPlay").innerHTML = playing ? "&#9208;" : "&#9654;";
+  }
+
+  $("btnPlay").addEventListener("click", () => {
+    if (!playing && elapsed >= totalDur) elapsed = 0;
+    stopAfter = null; playing = !playing; syncPlay();
+  });
+  $("btnReplay").addEventListener("click", () => {
+    elapsed = 0; stopAfter = null; playing = true; syncPlay(); render(0);
+  });
+  $("btnStep").addEventListener("click", () => {
+    let nxt = 0;
+    for (let i = 0; i < STAGE_DUR.length; i++) {
+      if (elapsed < STAGE_STARTS[i] + STAGE_DUR[i] - 20) { nxt = i; break; }
+      nxt = (i + 1) % STAGE_DUR.length;
+    }
+    if (elapsed >= totalDur - 20) { elapsed = 0; nxt = 0; }
+    else if (elapsed < STAGE_STARTS[nxt]) elapsed = STAGE_STARTS[nxt];
+    stopAfter = nxt; playing = true; syncPlay();
+  });
+  document.querySelectorAll("#stages .st").forEach(b => {
+    b.addEventListener("click", () => {
+      const i = Number(b.dataset.st);
+      elapsed = STAGE_STARTS[i]; stopAfter = i; playing = true; syncPlay(); render(elapsed);
+    });
+  });
+  document.querySelectorAll("#spdSeg button").forEach(b => {
+    b.addEventListener("click", () => {
+      speed = Number(b.dataset.s);
+      document.querySelectorAll("#spdSeg button").forEach(x => x.classList.toggle("active", x === b));
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "Space") { e.preventDefault(); $("btnPlay").click(); }
+    else if (e.key === "r" || e.key === "R") $("btnReplay").click();
+  });
+
+  window.oceanTraceTopLight = {
+    duration: totalDur / 1000,
+    seek(seconds) {
+      elapsed = clamp(seconds * 1000, 0, totalDur);
+      playing = false; stopAfter = null; syncPlay(); render(elapsed);
+    }
+  };
+
+  render(0);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

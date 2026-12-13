@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520">
+<rect width="960" height="520" fill="#FFFFFF"/>
+<style>text { font-family: Helvetica Neue, Helvetica, Arial, sans-serif; }</style>
+<text x="480.0" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0F172A">SAR Oil-Spill Segmentation Models (Verified Scene-Disjoint Split)</text>
+<text x="480.0" y="55" text-anchor="middle" font-size="12.5" fill="#475569">728 unseen-scene validation pairs across 5 held-out PALSAR &amp; Sentinel-1 scenes (0 shared scenes)</text>
+<rect x="275.0" y="66" width="13" height="13" rx="2.5" fill="#1D4ED8"/>
+<text x="294.0" y="77" font-size="12" font-weight="600" fill="#1E293B">mIoU</text>
+<rect x="425.0" y="66" width="13" height="13" rx="2.5" fill="#0D9488"/>
+<text x="444.0" y="77" font-size="12" font-weight="600" fill="#1E293B">Oil-Slick IoU</text>
+<rect x="575.0" y="66" width="13" height="13" rx="2.5" fill="#D97706"/>
+<text x="594.0" y="77" font-size="12" font-weight="600" fill="#1E293B">Oil Dice (F1)</text>
+<text x="68" y="436.0" text-anchor="end" font-size="11.5" fill="#475569">0%</text>
+<line x1="78" y1="362.8" x2="924" y2="362.8" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="68" y="366.8" text-anchor="end" font-size="11.5" fill="#475569">20%</text>
+<line x1="78" y1="293.6" x2="924" y2="293.6" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="68" y="297.6" text-anchor="end" font-size="11.5" fill="#475569">40%</text>
+<line x1="78" y1="224.4" x2="924" y2="224.4" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="68" y="228.4" text-anchor="end" font-size="11.5" fill="#475569">60%</text>
+<line x1="78" y1="155.2" x2="924" y2="155.2" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="68" y="159.2" text-anchor="end" font-size="11.5" fill="#475569">80%</text>
+<line x1="78" y1="86.0" x2="924" y2="86.0" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="68" y="90.0" text-anchor="end" font-size="11.5" fill="#475569">100%</text>
+<line x1="78" y1="86" x2="78" y2="432" stroke="#334155" stroke-width="1.3"/>
+<line x1="78" y1="432" x2="924" y2="432" stroke="#334155" stroke-width="1.3"/>
+<text x="24" y="259.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1E293B" transform="rotate(-90 24 259.0)">Score (%)</text>
+<rect x="99.6" y="143.7" width="38" height="288.3" rx="3" fill="#1D4ED8"/>
+<text x="118.6" y="137.7" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">83.3</text>
+<rect x="143.6" y="159.8" width="38" height="272.2" rx="3" fill="#0D9488"/>
+<text x="162.6" y="153.8" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">78.7</text>
+<rect x="187.6" y="127.3" width="38" height="304.7" rx="3" fill="#D97706"/>
+<text x="206.6" y="121.3" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">88.1</text>
+<text x="162.6" y="454" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">DeepLabv3+</text>
+<text x="162.6" y="470" text-anchor="middle" font-size="11" fill="#475569">(MobileNetV2)</text>
+<rect x="268.8" y="144.8" width="38" height="287.2" rx="3" fill="#1D4ED8"/>
+<text x="287.8" y="138.8" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">83.0</text>
+<rect x="312.8" y="161.9" width="38" height="270.1" rx="3" fill="#0D9488"/>
+<text x="331.8" y="155.9" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">78.1</text>
+<rect x="356.8" y="128.6" width="38" height="303.4" rx="3" fill="#D97706"/>
+<text x="375.8" y="122.6" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">87.7</text>
+<text x="331.8" y="454" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">OFCN</text>
+<text x="331.8" y="470" text-anchor="middle" font-size="11" fill="#475569">(Bianchi-style)</text>
+<rect x="438.0" y="171.8" width="38" height="260.2" rx="3" fill="#1D4ED8"/>
+<text x="457.0" y="165.8" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">75.2</text>
+<rect x="482.0" y="195.9" width="38" height="236.1" rx="3" fill="#0D9488"/>
+<text x="501.0" y="189.9" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">68.2</text>
+<rect x="526.0" y="151.3" width="38" height="280.7" rx="3" fill="#D97706"/>
+<text x="545.0" y="145.3" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">81.1</text>
+<text x="501.0" y="454" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">Shaban CNN+U-Net</text>
+<text x="501.0" y="470" text-anchor="middle" font-size="11" fill="#475569">(Full, min_oil=0.01)</text>
+<rect x="607.2" y="225.3" width="38" height="206.7" rx="3" fill="#1D4ED8"/>
+<text x="626.2" y="219.3" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">59.7</text>
+<rect x="651.2" y="266.0" width="38" height="166.0" rx="3" fill="#0D9488"/>
+<text x="670.2" y="260.0" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">48.0</text>
+<rect x="695.2" y="207.6" width="38" height="224.4" rx="3" fill="#D97706"/>
+<text x="714.2" y="201.6" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">64.8</text>
+<text x="670.2" y="454" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">Shaban CNN+U-Net</text>
+<text x="670.2" y="470" text-anchor="middle" font-size="11" fill="#475569">(40–60% filter)</text>
+<rect x="776.4" y="230.1" width="38" height="201.9" rx="3" fill="#1D4ED8"/>
+<text x="795.4" y="224.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">58.4</text>
+<rect x="820.4" y="242.0" width="38" height="190.0" rx="3" fill="#0D9488"/>
+<text x="839.4" y="236.0" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">54.9</text>
+<rect x="864.4" y="186.7" width="38" height="245.3" rx="3" fill="#D97706"/>
+<text x="883.4" y="180.7" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">70.9</text>
+<text x="839.4" y="454" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">CBDNet</text>
+<text x="839.4" y="470" text-anchor="middle" font-size="11" fill="#475569">(ResNet-34)</text>
+</svg>
